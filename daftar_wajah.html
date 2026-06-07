@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pendaftaran Wajah Master PPNPN</title>
+    <script src="face-api.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #2c3e50; color: white; text-align: center; padding: 20px; margin: 0; }
+        .container { max-width: 450px; margin: auto; background: #34495e; padding: 20px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.3); }
+        .info-box { background: #f39c12; color: white; padding: 10px; border-radius: 8px; margin-bottom: 15px; font-weight: bold; }
+        
+        #video-container { position: relative; display: inline-block; border: 3px solid #2ecc71; border-radius: 12px; overflow: hidden; background: #000; width: 100%; }
+        video { width: 100%; display: block; transform: scaleX(-1); }
+        canvas { position: absolute; top: 0; left: 0; width: 100%; transform: scaleX(-1); }
+        
+        #status { font-size: 16px; margin: 15px 0; color: #f1c40f; font-weight: bold; }
+        button { background: #2ecc71; color: white; border: none; padding: 15px; width: 100%; border-radius: 8px; font-size: 16px; cursor: pointer; font-weight: bold; display: none; }
+        button.kembali { background: #e74c3c; margin-top: 10px; display: block; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Rekam Wajah Master</h2>
+    <div class="info-box" id="infoPegawai">Memuat data pegawai...</div>
+
+    <div id="video-container">
+        <video id="video" width="400" height="300" autoplay muted playsinline></video>
+        <canvas id="canvas"></canvas>
+    </div>
+
+    <div id="status">⏳ Memuat AI Face Recognition...</div>
+    <button id="btnDaftar" onclick="ekstrakDanSimpanWajah()">📸 Ambil DNA Wajah & Simpan</button>
+    <button class="kembali" onclick="window.location.href='admin.html'">Kembali ke Admin</button>
+</div>
+
+<script>
+    // Ambil NIP dan Nama dari URL (Contoh: daftar_wajah.html?nip=123&nama=Budi)
+    const urlParams = new URLSearchParams(window.location.search);
+    const targetNip = urlParams.get('nip');
+    const targetNama = urlParams.get('nama');
+
+    if (!targetNip) {
+        alert("Pilih pegawai dari halaman Admin terlebih dahulu!");
+        window.location.href = "admin.html";
+    }
+
+    document.getElementById('infoPegawai').innerText = `Target: ${targetNip} - ${targetNama}`;
+
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const statusTeks = document.getElementById('status');
+    const btnDaftar = document.getElementById('btnDaftar');
+
+    const MODEL_URL = './weights';
+
+    // MEMUAT 3 MODEL UTAMA (Termasuk FaceRecognitionNet yang paling penting)
+    Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+        faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL) // <--- Model pengubah wajah jadi 128 Angka
+    ]).then(mulaiKamera).catch(err => {
+        statusTeks.innerText = "❌ Gagal memuat model AI di folder weights.";
+    });
+
+    function mulaiKamera() {
+        statusTeks.innerText = "📷 Menyalakan kamera...";
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } })
+            .then(stream => { video.srcObject = stream; })
+            .catch(err => { statusTeks.innerText = "❌ Izin kamera ditolak!"; });
+    }
+
+    video.addEventListener('playing', () => {
+        const displaySize = { width: video.videoWidth, height: video.videoHeight };
+        faceapi.matchDimensions(canvas, displaySize);
+        
+        statusTeks.innerText = "👀 Posisikan wajah di tengah kamera dengan jelas.";
+        statusTeks.style.color = "#2ecc71";
+        
+        // Cek wajah secara berkala agar tombol muncul jika wajah terlihat
+        setInterval(async () => {
+            const deteksi = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks();
+            if (deteksi) {
+                btnDaftar.style.display = "block"; // Munculkan tombol jepret
+                
+                // Gambar garis bantu AI
+                const hasilResized = faceapi.resizeResults(deteksi, displaySize);
+                canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+                faceapi.draw.drawFaceLandmarks(canvas, hasilResized);
+            } else {
+                btnDaftar.style.display = "none";
+                canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+            }
+        }, 300);
+    });
+
+    async function ekstrakDanSimpanWajah() {
+        btnDaftar.style.display = "none";
+        statusTeks.innerText = "⏳ Sedang membedah struktur wajah...";
+        statusTeks.style.color = "#f39c12";
+
+        // PROSES INTI: Mengambil 128 titik descriptor dari wajah saat itu juga
+        const deteksiPenuh = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions())
+                                        .withFaceLandmarks()
+                                        .withFaceDescriptor();
+
+        if (deteksiPenuh) {
+            // Ubah format data AI (Float32Array) menjadi Array standar (128 angka)
+            const descriptorArray = Array.from(deteksiPenuh.descriptor);
+            const descriptorTeks = JSON.stringify(descriptorArray);
+
+            statusTeks.innerText = "💾 Mengirim DNA wajah ke database...";
+
+            // Kirim ke simpan_wajah.php
+            fetch('simpan_wajah.php', {
+                method: 'POST',
+                body: JSON.stringify({ nip: targetNip, descriptor: descriptorTeks })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if(data.status === "success") {
+                    alert("✅ Wajah berhasil didaftarkan secara permanen!");
+                    window.location.href = "admin.html";
+                } else {
+                    alert("Gagal: " + data.message);
+                }
+            });
+        } else {
+            alert("Wajah tidak terdeteksi dengan jelas. Ulangi jepretan!");
+            btnDaftar.style.display = "block";
+            statusTeks.innerText = "Coba lagi...";
+        }
+    }
+</script>
+</body>
+</html>

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scan Wajah Liveness</title>
+    
+    <script src="face-api.min.js"></script>
+    
+    <style>
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            background-color: #2c3e50; 
+            color: white; 
+            text-align: center; 
+            margin: 0; 
+            padding: 20px; 
+        }
+        .container {
+            max-width: 400px;
+            margin: 0 auto;
+        }
+        h2 { margin-bottom: 5px; }
+        .instruksi { 
+            font-size: 20px; 
+            font-weight: bold; 
+            margin: 15px 0; 
+            color: #f1c40f; 
+            height: 30px; 
+        }
+        
+        #video-container { 
+            position: relative; 
+            display: inline-block; 
+            border: 4px solid #34495e; 
+            border-radius: 12px; 
+            overflow: hidden; 
+            background: #000; 
+            width: 100%;
+            max-width: 400px;
+        }
+        video { 
+            width: 100%; 
+            display: block; 
+            transform: scaleX(-1);
+        }
+        canvas { 
+            position: absolute; 
+            top: 0; 
+            left: 0; 
+            width: 100%;
+            transform: scaleX(-1);
+        }
+        
+        .progress-container { 
+            width: 100%; 
+            background: #7f8c8d; 
+            border-radius: 10px; 
+            margin: 20px auto; 
+            height: 15px; 
+            overflow: hidden; 
+        }
+        .progress-bar { 
+            width: 0%; 
+            height: 100%; 
+            background: #2ecc71; 
+            transition: width 0.3s; 
+        }
+        #btnSelesai {
+            display: none;
+            background: #3498db;
+            color: white;
+            border: none;
+            padding: 15px;
+            width: 100%;
+            border-radius: 50px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 15px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Verifikasi Wajah</h2>
+    
+    <div class="progress-container">
+        <div class="progress-bar" id="progressBar"></div>
+    </div>
+    
+    <div class="instruksi" id="teksInstruksi">⏳ Tunggu, memuat AI...</div>
+
+    <div id="video-container">
+        <video id="video" width="400" height="300" autoplay muted playsinline></video>
+        <canvas id="canvas"></canvas>
+    </div>
+
+    <button id="btnSelesai" onclick="kembaliKeDashboard()">Selesai & Catat Presensi</button>
+</div>
+
+<script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const teksInstruksi = document.getElementById('teksInstruksi');
+    const progressBar = document.getElementById('progressBar');
+    const btnSelesai = document.getElementById('btnSelesai');
+    
+    let tahapLiveness = 0;
+
+    const MODEL_URL = './weights';
+
+    Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+        faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL)
+    ]).then(mulaiKamera).catch(err => {
+        teksInstruksi.innerText = "❌ Gagal memuat AI. Pastikan folder 'weights' sudah benar.";
+        console.error(err);
+    });
+
+    function mulaiKamera() {
+        teksInstruksi.innerText = "📷 Menyalakan kamera...";
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } })
+            .then(stream => { 
+                video.srcObject = stream; 
+            })
+            .catch(err => {
+                teksInstruksi.innerText = "❌ Izin kamera ditolak!";
+            });
+    }
+
+    function hitungJarak(titik1, titik2) {
+        return Math.sqrt(Math.pow((titik1.x - titik2.x), 2) + Math.pow((titik1.y - titik2.y), 2));
+    }
+    
+    function hitungEAR(mata) {
+        const vertikal1 = hitungJarak(mata[1], mata[5]);
+        const vertikal2 = hitungJarak(mata[2], mata[4]);
+        const horizontal = hitungJarak(mata[0], mata[3]);
+        return (vertikal1 + vertikal2) / (2.0 * horizontal);
+    }
+
+    video.addEventListener('playing', () => {
+        const displaySize = { width: video.videoWidth, height: video.videoHeight };
+        faceapi.matchDimensions(canvas, displaySize);
+
+        tahapLiveness = 1;
+        teksInstruksi.innerHTML = "👀 Silakan berkedip!";
+        progressBar.style.width = "20%";
+
+        const intervalDeteksi = setInterval(async () => {
+            if (tahapLiveness === 3) {
+                clearInterval(intervalDeteksi);
+                return;
+            }
+
+            const deteksi = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ scoreThreshold: 0.2 }))
+                                         .withFaceLandmarks()
+                                         .withFaceExpressions();
+
+            if (deteksi) {
+                const hasilResized = faceapi.resizeResults(deteksi, displaySize);
+                canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+                faceapi.draw.drawFaceLandmarks(canvas, hasilResized);
+
+                if (tahapLiveness === 1) {
+                    const mataKiri = deteksi.landmarks.getLeftEye();
+                    const mataKanan = deteksi.landmarks.getRightEye();
+                    const rataEAR = (hitungEAR(mataKiri) + hitungEAR(mataKanan)) / 2;
+
+                    if (rataEAR < 0.28) { 
+                        tahapLiveness = 2;
+                        progressBar.style.width = "60%";
+                        teksInstruksi.innerHTML = "😊 Bagus! Sekarang Tersenyumlah.";
+                        teksInstruksi.style.color = "#2ecc71";
+                    }
+                }
+                else if (tahapLiveness === 2) {
+                    const skorSenyum = deteksi.expressions.happy;
+                    
+                    if (skorSenyum > 0.8) {
+                        tahapLiveness = 3;
+                        progressBar.style.width = "100%";
+                        teksInstruksi.innerHTML = "⏳ Sedang memproses foto...";
+                        
+                        canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+
+                        const tempCanvas = document.createElement('canvas');
+                        tempCanvas.width = video.videoWidth;
+                        tempCanvas.height = video.videoHeight;
+                        tempCanvas.getContext('2d').drawImage(video, 0, 0);
+                        
+                        const fotoBase64 = tempCanvas.toDataURL('image/jpeg', 0.8);
+
+                        const jenisAbsen = localStorage.getItem('jenis_absen_kirim') || 'masuk';
+                        
+                        // GANTI TEKS DI BAWAH INI DENGAN URL WEB APP ANDA
+                        const URL_GAS = "https://script.google.com/macros/s/AKfycby-4_9bKiLavWhgLFPMoTFZG29KJtX_6OgGdfc1eblroVnb3RjJhuSYAGprpWP4co7vxw/exec";
+
+                        fetch(URL_GAS, {
+                            method: 'POST',
+                            // Menggunakan text/plain agar tidak diblokir oleh sistem keamanan CORS browser
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify({ 
+                                foto: fotoBase64, 
+                                jenis: jenisAbsen, 
+                                nip: localStorage.getItem('user_nip'),
+                                nama: localStorage.getItem('user_nama')
+                            })
+                        })
+                        .then(res => res.json())
+                        .then(response => {
+                            if(response.status === "success") {
+                                teksInstruksi.innerHTML = "✅ Presensi Tersimpan di Google Sheets!";
+                                teksInstruksi.style.color = "#2ecc71";
+                                btnSelesai.style.display = "block";
+                            } else {
+                                teksInstruksi.innerHTML = "❌ Gagal: " + response.message;
+                                teksInstruksi.style.color = "#e74c3c";
+                            }
+                        })
+                        .catch(err => {
+                            teksInstruksi.innerHTML = "❌ Terjadi kesalahan jaringan.";
+                            console.error(err);
+                        });
+                    }
+                }
+            } else {
+                if(tahapLiveness !== 3) {
+                    teksInstruksi.innerHTML = "⚠️ Arahkan wajah ke kamera!";
+                    teksInstruksi.style.color = "#e74c3c";
+                }
+            }
+        }, 60); 
+    });
+
+    function kembaliKeDashboard() {
+        window.location.href = "dashboard.html";
+    }
+</script>
+
+</body>
+</html>

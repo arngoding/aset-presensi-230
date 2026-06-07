@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Panel Admin PPNPN</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #f4f7f6; margin: 0; padding: 20px; }
+        .header { background: #2c3e50; color: white; padding: 20px; border-radius: 8px; text-align: center; margin-bottom: 20px; }
+        .container { max-width: 900px; margin: auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+        
+        /* Tabs Styling */
+        .tabs { display: flex; border-bottom: 2px solid #ddd; margin-bottom: 20px; }
+        .tab { padding: 10px 20px; cursor: pointer; font-weight: bold; color: #7f8c8d; border-bottom: 3px solid transparent; }
+        .tab.active { color: #2980b9; border-bottom: 3px solid #2980b9; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        /* Table Styling */
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th, td { padding: 12px; border: 1px solid #ddd; text-align: left; }
+        th { background: #f8f9fa; }
+        .badge-sudah { background: #2ecc71; color: white; padding: 4px 8px; border-radius: 4px; font-size: 12px; }
+        .badge-belum { background: #e74c3c; color: white; padding: 4px 8px; border-radius: 4px; font-size: 12px; }
+        
+        /* Forms & Buttons */
+        .form-group { display: flex; gap: 10px; margin-bottom: 15px; align-items: center; }
+        input { padding: 8px; border: 1px solid #ccc; border-radius: 4px; flex: 1; }
+        button { background: #3498db; color: white; border: none; padding: 9px 15px; border-radius: 4px; cursor: pointer; }
+        button.btn-danger { background: #e74c3c; padding: 5px 10px; font-size: 12px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <h2 style="margin: 0;">Panel Admin Presensi PPNPN</h2>
+        <p style="margin: 5px 0 0 0; font-size: 14px;">Kanwil DJP Kalimantan Barat</p>
+    </div>
+
+    <div class="tabs">
+        <div class="tab active" onclick="bukaTab('tabPPNPN', this)">Manajemen PPNPN</div>
+        <div class="tab" onclick="bukaTab('tabLokasi', this)">Titik Pos Jaga</div>
+    </div>
+
+    <div id="tabPPNPN" class="tab-content active">
+        <h3>Tambah Petugas Baru</h3>
+        <div class="form-group">
+            <input type="text" id="nipBaru" placeholder="NIP (Contoh: 12345)">
+            <input type="text" id="namaBaru" placeholder="Nama Lengkap">
+            <input type="text" id="passBaru" placeholder="Password Awal">
+            <button onclick="tambahPPNPN()">Simpan PPNPN</button>
+        </div>
+        
+        <table id="tabelPPNPN">
+            <thead>
+                <tr>
+                    <th>NIP</th>
+                    <th>Nama</th>
+                    <th>Status Wajah (AI)</th>
+                    <th>Aksi</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <div id="tabLokasi" class="tab-content">
+        <h3>Tambah Pos Presensi Baru</h3>
+        <div class="form-group">
+            <input type="text" id="namaLokasi" placeholder="Nama Pos (Cth: KPP Pratama)">
+            <input type="text" id="latLokasi" placeholder="Latitude (Cth: -0.022723)">
+            <input type="text" id="lngLokasi" placeholder="Longitude (Cth: 109.342504)">
+            <input type="number" id="radLokasi" placeholder="Radius (meter)" value="50" style="max-width: 100px;">
+            <button onclick="tambahLokasi()">Simpan Pos</button>
+        </div>
+
+        <table id="tabelLokasi">
+            <thead>
+                <tr>
+                    <th>Nama Pos</th>
+                    <th>Koordinat</th>
+                    <th>Radius (m)</th>
+                    <th>Aksi</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    // Logika Perpindahan Tab
+    function bukaTab(idTab, elemen) {
+        document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+        document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+        document.getElementById(idTab).classList.add('active');
+        elemen.classList.add('active');
+    }
+
+    function muatDataPPNPN() {
+        fetch('admin_api.php?action=get_users')
+        .then(res => res.json())
+        .then(data => {
+            let html = '';
+            data.forEach(user => {
+                let badge = user.status_wajah === 'Sudah' ? '<span class="badge-sudah">Terdaftar</span>' : '<span class="badge-belum">Belum Ada Wajah</span>';
+                
+                // Tambahan Tombol Scan Wajah
+                let btnWajah = user.status_wajah === 'Belum' 
+                    ? `<button style="background:#f39c12; font-size:12px; padding:5px 10px; margin-right:5px;" onclick="window.location.href='daftar_wajah.html?nip=${user.nip}&nama=${encodeURIComponent(user.nama)}'">📸 Daftarkan Wajah</button>`
+                    : `<button style="background:#2ecc71; font-size:12px; padding:5px 10px; margin-right:5px;" onclick="window.location.href='daftar_wajah.html?nip=${user.nip}&nama=${encodeURIComponent(user.nama)}'">🔄 Update Wajah</button>`;
+
+                html += `<tr>
+                    <td>${user.nip}</td>
+                    <td>${user.nama}</td>
+                    <td>${badge}</td>
+                    <td>
+                        ${btnWajah}
+                        <button class="btn-danger" onclick="hapusPPNPN('${user.nip}')">Hapus</button>
+                    </td>
+                </tr>`;
+            });
+            document.querySelector('#tabelPPNPN tbody').innerHTML = html;
+        });
+    }
+
+    function tambahPPNPN() {
+        const nip = document.getElementById('nipBaru').value;
+        const nama = document.getElementById('namaBaru').value;
+        const pass = document.getElementById('passBaru').value;
+        if(!nip || !nama || !pass) return alert("Semua kolom PPNPN harus diisi!");
+
+        fetch('admin_api.php?action=add_user', {
+            method: 'POST',
+            body: JSON.stringify({ nip: nip, nama: nama, password: pass })
+        }).then(() => { muatDataPPNPN(); document.getElementById('nipBaru').value = ''; document.getElementById('namaBaru').value = ''; document.getElementById('passBaru').value = ''; });
+    }
+
+    function hapusPPNPN(nip) {
+        if(confirm("Yakin ingin menghapus NIP " + nip + "?")) {
+            fetch('admin_api.php?action=delete_user', { method: 'POST', body: JSON.stringify({ nip: nip }) })
+            .then(() => muatDataPPNPN());
+        }
+    }
+
+    // --- MANAJEMEN LOKASI ---
+    function muatDataLokasi() {
+        fetch('admin_api.php?action=get_locations')
+        .then(res => res.json())
+        .then(data => {
+            let html = '';
+            data.forEach(loc => {
+                html += `<tr>
+                    <td>${loc.nama_lokasi}</td>
+                    <td>${loc.latitude}, ${loc.longitude}</td>
+                    <td>${loc.radius} meter</td>
+                    <td><button class="btn-danger" onclick="hapusLokasi(${loc.id})">Hapus</button></td>
+                </tr>`;
+            });
+            document.querySelector('#tabelLokasi tbody').innerHTML = html;
+        });
+    }
+
+    function tambahLokasi() {
+        const nama = document.getElementById('namaLokasi').value;
+        const lat = document.getElementById('latLokasi').value;
+        const lng = document.getElementById('lngLokasi').value;
+        const rad = document.getElementById('radLokasi').value;
+        if(!nama || !lat || !lng) return alert("Data koordinat tidak lengkap!");
+
+        fetch('admin_api.php?action=add_location', {
+            method: 'POST',
+            body: JSON.stringify({ nama_lokasi: nama, latitude: lat, longitude: lng, radius: rad })
+        }).then(() => { muatDataLokasi(); document.getElementById('namaLokasi').value = ''; });
+    }
+
+    function hapusLokasi(id) {
+        if(confirm("Hapus pos jaga ini?")) {
+            fetch('admin_api.php?action=delete_location', { method: 'POST', body: JSON.stringify({ id: id }) })
+            .then(() => muatDataLokasi());
+        }
+    }
+
+    // Muat semua tabel saat halaman pertama kali dibuka
+    window.onload = () => {
+        muatDataPPNPN();
+        muatDataLokasi();
+    };
+</script>
+</body>
+</html>

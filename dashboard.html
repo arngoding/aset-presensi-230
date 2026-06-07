@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Presensi Satpam</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            background: #f4f7f6; 
+            margin: 0; 
+            padding: 20px; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            min-height: 100vh; 
+        }
+        .container { 
+            background: white; 
+            padding: 30px; 
+            border-radius: 12px; 
+            width: 100%; 
+            max-width: 400px; 
+            box-shadow: 0 8px 24px rgba(0,0,0,0.1); 
+            text-align: center; 
+        }
+        .header-info { 
+            text-align: left; 
+            border-bottom: 2px solid #f0f0f0; 
+            padding-bottom: 15px; 
+            margin-bottom: 20px; 
+            position: relative; 
+        }
+        .btn-logout { 
+            position: absolute; 
+            right: 0; 
+            top: 0; 
+            background: #e74c3c; 
+            color: white; 
+            border: none; 
+            padding: 6px 12px; 
+            border-radius: 6px; 
+            cursor: pointer; 
+            font-size: 12px; 
+            font-weight: bold; 
+        }
+        .tanggal { 
+            color: #7f8c8d; 
+            font-size: 14px; 
+            margin-top: 5px; 
+        }
+        .status-section { 
+            margin: 20px 0; 
+        }
+        .status-badge { 
+            display: inline-block; 
+            padding: 10px 24px; 
+            border-radius: 30px; 
+            font-weight: bold; 
+            font-size: 15px; 
+            background: #ffeaa7; 
+            color: #d35400; 
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05); 
+        }
+        button.btn-absen { 
+            width: 100%; 
+            padding: 16px; 
+            background: #3498db; 
+            color: white; 
+            border: none; 
+            border-radius: 8px; 
+            font-size: 16px; 
+            cursor: pointer; 
+            font-weight: bold; 
+            box-shadow: 0 4px 12px rgba(52, 152, 219, 0.3); 
+            transition: background 0.2s; 
+        }
+        button.btn-absen:hover { 
+            background: #2980b9; 
+        }
+        .riwayat { 
+            text-align: left; 
+            margin-top: 25px; 
+            padding: 15px; 
+            background: #f9f9f9; 
+            border-radius: 8px; 
+            border: 1px solid #f0f0f0; 
+        }
+        .riwayat h4 { 
+            margin: 0 0 10px 0; 
+            color: #2c3e50; 
+        }
+        .log-item { 
+            display: flex; 
+            justify-content: space-between; 
+            margin: 8px 0; 
+            font-size: 14px; 
+            color: #34495e; 
+        }
+        .log-item span:first-child { 
+            font-weight: 500; 
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header-info">
+        <button class="btn-logout" onclick="logout()">Keluar</button>
+        <h2 id="sapaan" style="margin:0; color: #2c3e50;">Halo!</h2>
+        <div class="tanggal" id="tanggalHariIni">--</div>
+    </div>
+
+    <div class="status-section">
+        <span style="font-size: 14px; color: #7f8c8d; display:block; margin-bottom: 5px;">Status Kerja:</span>
+        <div class="status-badge" id="statusPresensi">Memuat Status...</div>
+    </div>
+
+    <button id="btnLokasi" class="btn-absen" onclick="bukaKamera()">📍 Ambil Lokasi Masuk</button>
+
+    <div class="riwayat">
+        <h4>Riwayat Shift Ini:</h4>
+        <div class="log-item">
+            <span>Jam Masuk:</span> 
+            <span id="jamMasuk">--:-- WIB</span>
+        </div>
+        <div class="log-item">
+            <span>Jam Keluar:</span> 
+            <span id="jamKeluar">--:-- WIB</span>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 1. PROTEKSI HALAMAN: Harus login terlebih dahulu
+    const userNip = localStorage.getItem('user_nip');
+    const userNama = localStorage.getItem('user_nama');
+    
+    if (!userNip) {
+        window.location.href = "index.html"; 
+    }
+
+    let jenisAbsenSekarang = 'masuk'; 
+
+    // 2. MENAMPILKAN DATA PENGGUNA & TANGGAL
+    function setSapaanDanTanggal() {
+        document.getElementById('sapaan').innerText = "Halo, " + userNama + "!";
+        const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+        document.getElementById('tanggalHariIni').innerText = new Date().toLocaleDateString('id-ID', options);
+    }
+
+    // 3. MENGAMBIL STATUS AKTUAL DARI DATABASE
+    function muatStatusPresensi() {
+        const statusBadge = document.getElementById('statusPresensi');
+        const btnLokasi = document.getElementById('btnLokasi');
+
+        // GANTI URL DI BAWAH INI DENGAN URL WEB APP GOOGLE ANDA
+        const URL_GAS = "https://script.google.com/macros/s/AKfycby-4_9bKiLavWhgLFPMoTFZG29KJtX_6OgGdfc1eblroVnb3RjJhuSYAGprpWP4co7vxw/exec";
+
+        // Tambahkan ?nip= agar Google tahu satpam mana yang sedang dicari
+        fetch(URL_GAS + '?nip=' + userNip)
+            .then(res => res.json())
+            .then(data => {
+                document.getElementById('jamMasuk').innerText = data.masuk;
+                document.getElementById('jamKeluar').innerText = data.keluar;
+
+                statusBadge.style.color = "white"; 
+
+                if (data.kode_status === 0) {
+                    statusBadge.innerText = "Belum Presensi Masuk";
+                    statusBadge.style.background = "#ffeaa7"; 
+                    statusBadge.style.color = "#d35400";
+                    btnLokasi.innerText = "📍 Ambil Lokasi Masuk";
+                    jenisAbsenSekarang = 'masuk';
+                } 
+                else if (data.kode_status === 1) {
+                    statusBadge.innerText = "Sedang Bertugas";
+                    statusBadge.style.background = "#f39c12"; 
+                    btnLokasi.innerText = "📍 Ambil Lokasi Keluar";
+                    jenisAbsenSekarang = 'keluar';
+                } 
+                else if (data.kode_status === 2) {
+                    statusBadge.innerText = "Selesai Shift";
+                    statusBadge.style.background = "#2ecc71"; 
+                    btnLokasi.innerText = "📍 Perbarui Jam Keluar"; 
+                    jenisAbsenSekarang = 'keluar'; 
+                }
+            })
+            .catch(err => {
+                statusBadge.innerText = "Gagal membaca database";
+                statusBadge.style.background = "#e74c3c";
+                statusBadge.style.color = "white";
+                console.error(err);
+            });
+    }
+
+    // 4. NAVIGASI ANTAR HALAMAN
+    function bukaKamera() {
+        localStorage.setItem('jenis_absen_kirim', jenisAbsenSekarang);
+        window.location.href = "liveness.html";
+    }
+
+    function logout() {
+        localStorage.clear();
+        window.location.href = "index.html";
+    }
+
+    // 5. EKSEKUSI OTOMATIS SAAT HALAMAN DIBUKA
+    window.onload = function() {
+        setSapaanDanTanggal();
+        muatStatusPresensi();
+    };
+</script>
+</body>
+</html>
